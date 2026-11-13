@@ -409,3 +409,13 @@ Second défaut révélé par ce fichier : ses quatre polices portent toutes le m
 **Usage responsable** : les pages qui touchent à des documents sensibles renvoient aux conditions d'utilisation (faux et usage de faux interdits). La page « Signer » précise qu'il s'agit d'une signature manuscrite apposée, pas d'une signature électronique eIDAS.
 
 **Contenu en TypeScript, pas en Markdown** : les deux langues ont la même structure, vérifiée par le typecheck, et un lien interne vise un identifiant de page (`@redact`), pas une URL : il suit le bon slug dans chaque langue et se désactive tant que la page cible n'est pas publiée.
+
+## pdf.js : fournir ses ressources, sinon les scans perdent leur texte
+
+**Bug réel** (novembre 2026) : une facture scannée par une imprimante Canon s'affichait presque vide dans l'éditeur, avec le fond coloré mais sans le texte. Le PDF ne contient aucun texte : une image de fond en couleur, plus six masques noir et blanc compressés au format fax (CCITT) qui portent les écritures. MuPDF, côté serveur, l'affichait correctement.
+
+**Cause** : depuis la version 6, pdf.js décode les images CCITT et JBIG2 avec un module WebAssembly (`jbig2.wasm`) qu'il charge à la demande, à l'adresse donnée par l'option `wasmUrl`. Sans elle, il **ignore ces images sans erreur visible** (un simple avertissement dans la console). Même chose, en plus discret, pour les tables de caractères CJK (`cMapUrl`), les polices standard non embarquées (`standardFontDataUrl`), les images JPEG 2000 (`openjpeg.wasm`) et les profils de couleur (`iccUrl`).
+
+**Ce qu'on fait** : `scripts/copy-pdfjs-assets.mjs` copie `wasm/`, `cmaps/`, `standard_fonts/` et `iccs/` du paquet `pdfjs-dist` installé vers `public/pdfjs/`, avant chaque `dev` et chaque `build` (scripts `predev` / `prebuild`). Les fichiers correspondent ainsi toujours à la version installée, et ne sont pas commités (`.gitignore`). `lib/pdf-setup.ts` (`pdfjsResourceOptions`) donne ces adresses à `getDocument`, en URL absolues : c'est le worker de pdf.js qui les télécharge, et son propre script vit sous `/_next/`.
+
+**Vérifié** en faisant tourner pdf.js dans Node sur le vrai fichier : sans les options, les six images sont ignorées ; avec, la facture est complète.

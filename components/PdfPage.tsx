@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type React from "react";
 import { getDocument } from "pdfjs-dist";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist";
-import "../lib/pdf-setup";
+import { pdfjsResourceOptions } from "../lib/pdf-setup";
 import { addSignature, editBlock, fetchDocumentBytes, getPageStructure } from "../lib/api-client";
 import type { Block } from "../lib/types";
 import { FLAG_BOLD, FLAG_ITALIC, fontFamilyForFlags } from "../lib/types";
@@ -103,7 +103,7 @@ export function PdfPage({
       const loading: CachedPdf["loading"] = { task: null };
       const doc = fetchDocumentBytes(documentId)
         .then((bytes) => {
-          loading.task = getDocument({ data: bytes });
+          loading.task = getDocument({ data: bytes, ...pdfjsResourceOptions() });
           return loading.task.promise;
         })
         .catch((err) => {

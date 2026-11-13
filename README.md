@@ -91,6 +91,7 @@ The backend has no database and keeps everything in the web service's own memory
 app/[lang]/     # Next.js routes per language (home page, /editor, content pages [slug], OG image, 404)
 app/            # sitemap, robots, icon, global styles
 proxy.ts        # language routing: /en prefix, country-based first visit, cookie
+scripts/        # copy-pdfjs-assets.mjs: copies pdf.js's decoders, cmaps and fonts to public/pdfjs/ before dev/build
 components/     # PdfPage (render + edit + redaction), EditorApp (editor screen), SeoPage (content pages), PdfChecker, ReplaceModal…
 lib/            # API client, shared types, pdf.js setup
 lib/i18n/       # fr.ts / en.ts dictionaries, locale config, hreflang helpers
