@@ -25,6 +25,7 @@ pickup/debugging (see docs/DECISIONS.md):
 - `signature`: `apply_signature`, stamping an uploaded/drawn signature onto a page.
 - `redaction`: real redaction, metadata clean-up, and the hidden-content checker.
 - `replace`: find & replace, as a series of ordinary line edits.
+- `assemble`: new PDFs from pages of others (merge, reorder, rotate).
 - `workers`: the isolated-subprocess entry points `main.py` calls.
 
 Everything below is re-exported here, including private names, so existing
@@ -86,6 +87,7 @@ from .types import (
 )
 from .editor import apply_block_edit
 from .redaction import inspect_document, redact_areas, sanitize_document
+from .assemble import assemble_pages
 from .replace import compile_search, replace_in_text, replace_on_page
 from .workers import (
     worker_add_signature,
@@ -93,6 +95,7 @@ from .workers import (
     worker_extract_structure,
     worker_find,
     worker_inspect,
+    worker_merge,
     worker_redact,
     worker_replace_page,
     worker_sanitize,
@@ -115,6 +118,7 @@ __all__ = [
     "extract_structure",
     "pick_font",
     "rgb_int_to_tuple",
+    "assemble_pages",
     "compile_search",
     "inspect_document",
     "redact_areas",
@@ -126,6 +130,7 @@ __all__ = [
     "worker_extract_structure",
     "worker_find",
     "worker_inspect",
+    "worker_merge",
     "worker_redact",
     "worker_replace_page",
     "worker_sanitize",

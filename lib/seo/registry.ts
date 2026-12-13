@@ -24,6 +24,7 @@ export const PAGES = {
   check: { kind: "tool", slug: { fr: "verifier-pdf-caviarde", en: "check-redacted-pdf" } },
   findReplace: { kind: "tool", slug: { fr: "remplacer-mot-pdf", en: "find-replace-pdf" } },
   sign: { kind: "tool", slug: { fr: "signer-pdf", en: "sign-pdf" } },
+  merge: { kind: "tool", slug: { fr: "fusionner-pdf", en: "merge-pdf" } },
   guideFixTypo: { kind: "guide", slug: { fr: "corriger-faute-pdf", en: "fix-typo-in-pdf" } },
   guideWithoutAcrobat: { kind: "guide", slug: { fr: "modifier-pdf-sans-acrobat", en: "edit-pdf-without-acrobat" } },
   guideMac: { kind: "guide", slug: { fr: "modifier-pdf-sur-mac", en: "edit-pdf-on-mac" } },

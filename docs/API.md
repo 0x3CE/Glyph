@@ -196,3 +196,27 @@ Vérificateur de PDF caviardé. Corps : les octets bruts du PDF. Le fichier est 
 ```
 
 `hidden_text` : texte couvert à 60 % au moins par une forme opaque ou une image sans transparence dessinée après lui, ou par une annotation remplie. Le texte sous une image de la taille de la page (un scan) compte comme invisible, pas comme caché. 300 pages analysées au plus, 50 résultats par liste. `400` si le PDF est illisible ou protégé par mot de passe, `413` au-delà de `MAX_UPLOAD_MB`, `503` si la sandbox est saturée.
+
+---
+
+### `POST /api/merge`
+
+Fusion de PDF. Plusieurs fichiers arrivent dans **un seul corps brut**, sans multipart (`app/bundles.py`) :
+
+```text
+4 octets     longueur L du manifeste, entier non signé big-endian
+L octets     manifeste JSON
+reste        les fichiers, bout à bout, dans l'ordre de manifest.files
+```
+
+```json
+// manifeste
+{ "files": [182344, 96211], "pages": [[1, 0, 0], [0, 2, 90], [0, 0, 0]] }
+```
+
+`files` : la taille de chaque fichier (1 à 20). `pages` : le PDF à produire, dans l'ordre, chaque page étant `[indice du fichier, indice de la page (à partir de 0), rotation à ajouter]`, la rotation valant 0, 90, 180 ou 270 (sens horaire). Une page omise est retirée ; 500 pages au plus.
+
+Réponse `200` : le PDF fusionné (`application/pdf`), avec l'en-tête `X-Page-Count`. Rien n'est conservé sur le serveur. Les liens et annotations sont conservés, pas les signets des fichiers d'origine.
+
+`400` : corps mal formé, page ou fichier inexistant, PDF protégé par mot de passe. `413` : plus de `MAX_MERGE_MB` (50 Mo) au total. `422` : manifeste invalide, ou fichier illisible comme PDF. `503` : serveur occupé (les fusions passent une par une, `MAX_CONCURRENT_MERGES`).
+

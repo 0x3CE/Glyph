@@ -14,6 +14,7 @@ from typing import Any
 
 import pymupdf
 
+from .assemble import assemble_pages
 from .editor import apply_block_edit
 from .redaction import inspect_document, redact_areas, sanitize_document
 from .replace import compile_search, count_matches, replace_on_page
@@ -163,3 +164,13 @@ def worker_replace_page(
     buf = io.BytesIO()
     doc.save(buf)
     return meta, buf.getvalue()
+
+
+def worker_merge(sources: list[bytes], pages: list[tuple[int, int, int]]) -> tuple[Meta, bytes]:
+    """A new PDF from pages of `sources`, in the given order, each with an
+    extra rotation (assemble.assemble_pages)."""
+    out = assemble_pages(sources, pages)
+    buf = io.BytesIO()
+    # garbage=3: resources several source pages shared are stored once.
+    out.save(buf, garbage=3, deflate=True)
+    return {"pages": out.page_count}, buf.getvalue()

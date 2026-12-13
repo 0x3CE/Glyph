@@ -6,6 +6,7 @@ import { editText } from "./editText";
 import { findReplace } from "./findReplace";
 import { guideFixTypo, guideMac, guideWithoutAcrobat } from "./guides";
 import { legalNotice } from "./legalNotice";
+import { merge } from "./merge";
 import { overlayVsReal } from "./overlayVsReal";
 import { privacy } from "./privacy";
 import { redact } from "./redact";
@@ -22,6 +23,7 @@ export const CONTENT: Partial<Record<PageId, LocalizedContent>> = {
   check,
   findReplace,
   sign,
+  merge,
   guideFixTypo,
   guideWithoutAcrobat,
   guideMac,

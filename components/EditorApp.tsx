@@ -352,6 +352,16 @@ export function EditorApp() {
                     <button role="menuitem" onClick={handleSanitize}>
                       {t.tools.sanitize}
                     </button>
+                    {/* A new tab: leaving this page would close the open document. */}
+                    <a
+                      role="menuitem"
+                      href={pagePath("merge", locale)}
+                      target="_blank"
+                      rel="noopener"
+                      onClick={() => setToolsOpen(false)}
+                    >
+                      {t.tools.merge} ↗
+                    </a>
                   </div>
                 )}
               </div>

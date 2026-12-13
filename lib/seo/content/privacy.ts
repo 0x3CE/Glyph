@@ -48,9 +48,10 @@ export const privacy: LocalizedContent = {
           { p: "**1. Les fichiers que vous envoyez** (PDF, image de signature)." },
           {
             list: [
-              "**Finalité** : fournir le service demandé (modification, caviardage, nettoyage, signature, vérification).",
+              "**Finalité** : fournir le service demandé (modification, caviardage, nettoyage, signature, vérification, fusion).",
               "**Base légale** : l'exécution du service que vous demandez en acceptant les [conditions d'utilisation](@terms) (article 6.1.b du RGPD).",
               "**Conservation** : en mémoire vive du serveur uniquement, jamais sur disque. Le fichier et ses versions intermédiaires (pour annuler une modification) sont supprimés à la fermeture de l'onglet, ou après 30 minutes d'inactivité. Le vérificateur de PDF caviardé analyse le fichier puis l'oublie immédiatement, sans le conserver.",
+              "**Fusion de PDF** : les aperçus des pages sont créés dans votre navigateur, sans rien envoyer. Les fichiers ne sont transmis qu'au moment de fusionner ; le PDF assemblé vous est renvoyé aussitôt, et aucun fichier n'est conservé sur le serveur.",
               "Vos documents peuvent contenir des données personnelles, les vôtres ou celles d'autres personnes. Vous restez responsable de leur utilisation ; Glyph se contente de les traiter à votre demande.",
             ],
           },
@@ -173,7 +174,7 @@ export const privacy: LocalizedContent = {
         ],
       },
     ],
-    updated: "2026-11-02",
+    updated: "2026-12-13",
   },
   en: {
     nav: "Privacy",
@@ -214,9 +215,10 @@ export const privacy: LocalizedContent = {
           { p: "**1. The files you send** (PDF, signature image)." },
           {
             list: [
-              "**Purpose**: providing the service you request (editing, redaction, clean-up, signature, checking).",
+              "**Purpose**: providing the service you request (editing, redaction, clean-up, signature, checking, merging).",
               "**Legal basis**: performing the service you request by accepting the [terms of use](@terms) (GDPR article 6.1.b).",
               "**Retention**: in the server's memory only, never on disk. The file and its intermediate versions (to undo a change) are deleted when you close the tab, or after 30 minutes of inactivity. The redacted PDF checker analyses the file then forgets it immediately, without keeping it.",
+              "**Merging PDFs**: page previews are made in your browser, without sending anything. The files are only sent when you merge; the assembled PDF comes straight back to you, and no file is kept on the server.",
               "Your documents may contain personal data, yours or other people's. You remain responsible for how you use them; Glyph only processes them at your request.",
             ],
           },
@@ -339,6 +341,6 @@ export const privacy: LocalizedContent = {
         ],
       },
     ],
-    updated: "2026-11-02",
+    updated: "2026-12-13",
   },
 };

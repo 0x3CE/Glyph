@@ -151,3 +151,27 @@ export async function inspectPdf(file: File): Promise<InspectReport> {
   });
   return json(res);
 }
+
+/** Several files in one raw request body (backend/app/bundles.py): the
+ * manifest's length on 4 bytes, the manifest as JSON (with `files`, the
+ * size of each file), then the files back to back. */
+export function bundle(manifest: Record<string, unknown>, files: Blob[]): Blob {
+  const head = new TextEncoder().encode(JSON.stringify({ ...manifest, files: files.map((f) => f.size) }));
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, head.length);
+  return new Blob([length, head, ...files], { type: "application/octet-stream" });
+}
+
+/** A page of the merged PDF: which file, which page (0-based), and the
+ * clockwise rotation to add (0, 90, 180 or 270). */
+export type MergePage = [file: number, page: number, rotation: number];
+
+/** Merges `pages`, in that order, into one PDF. Nothing is kept server-side. */
+export async function mergePdfs(files: Blob[], pages: MergePage[]): Promise<{ pdf: Blob; pageCount: number }> {
+  const res = await fetch(`${BASE}/merge`, { method: "POST", body: bundle({ pages }, files) });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  return { pdf: await res.blob(), pageCount: Number(res.headers.get("X-Page-Count")) || 0 };
+}

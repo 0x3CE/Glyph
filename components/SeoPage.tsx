@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { MergeWorkbench } from "@/components/MergeWorkbench";
 import { PdfChecker } from "@/components/PdfChecker";
 import { RichText } from "@/components/RichText";
 import { SiteFooter, SiteHeader } from "@/components/SiteChrome";
@@ -82,7 +83,7 @@ export function SeoPage({ id, locale }: { id: PageId; locale: Locale }) {
         <span>{c.nav}</span>
       </nav>
 
-      <section className={`seo-hero ${c.widget ? "" : "seo-hero-text"}`}>
+      <section className={`seo-hero ${c.widget ? "" : "seo-hero-text"} ${c.widget === "merge" ? "seo-hero-wide" : ""}`}>
         {c.eyebrow && <span className="hero-eyebrow">{c.eyebrow}</span>}
         <h1 className="seo-title">{c.h1}</h1>
         <p className="seo-intro">
@@ -99,6 +100,7 @@ export function SeoPage({ id, locale }: { id: PageId; locale: Locale }) {
           />
         )}
         {c.widget === "check" && <PdfChecker locale={locale} />}
+        {c.widget === "merge" && <MergeWorkbench locale={locale} />}
         {c.widget && (
           <p className="seo-terms-notice">
             {t.seo.termsNotice} <Link href={pagePath("terms", locale)}>{t.seo.termsLink}</Link>. {t.seo.privacyNotice}{" "}

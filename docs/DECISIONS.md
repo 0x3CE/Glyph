@@ -419,3 +419,18 @@ Second défaut révélé par ce fichier : ses quatre polices portent toutes le m
 **Ce qu'on fait** : `scripts/copy-pdfjs-assets.mjs` copie `wasm/`, `cmaps/`, `standard_fonts/` et `iccs/` du paquet `pdfjs-dist` installé vers `public/pdfjs/`, avant chaque `dev` et chaque `build` (scripts `predev` / `prebuild`). Les fichiers correspondent ainsi toujours à la version installée, et ne sont pas commités (`.gitignore`). `lib/pdf-setup.ts` (`pdfjsResourceOptions`) donne ces adresses à `getDocument`, en URL absolues : c'est le worker de pdf.js qui les télécharge, et son propre script vit sous `/_next/`.
 
 **Vérifié** en faisant tourner pdf.js dans Node sur le vrai fichier : sans les options, les six images sont ignorées ; avec, la facture est complète.
+
+## Fusion de PDF : un seul corps brut, des vignettes côté navigateur
+
+**Plusieurs fichiers sans multipart** : les envois sont lus en mémoire, en corps brut, pour ne jamais passer par le parseur multipart de Starlette qui écrit les gros fichiers sur disque (voir « Uploads en corps brut, pas en multipart »). Une fusion envoie donc un « bundle » (`app/bundles.py`) : la longueur du manifeste sur 4 octets, le manifeste JSON (tailles des fichiers, ordre des pages, rotations), puis les fichiers bout à bout. Le serveur vérifie que les tailles annoncées correspondent exactement au corps reçu.
+
+**Une seule opération** : l'ordre est une liste explicite `(fichier, page, rotation)`. Fusionner, réordonner, retirer une page (l'omettre) et pivoter sont la même opération, `assemble_pages`.
+
+**Ressources partagées copiées une fois** (bug trouvé par le test) : `insert_pdf` est appelé par suite de pages consécutives d'un même fichier. Mais avec un ordre inversé ou des fichiers entremêlés, chaque page devient sa propre suite, et une image ou une police commune à 20 pages était copiée 20 fois (66 Ko au lieu de 13 Ko). `final=0` garde la table des objets déjà copiés de chaque source entre deux appels.
+
+**Vignettes dans le navigateur** : pdf.js dessine chaque page en miniature, une à la fois, avant tout envoi. Les fichiers ne partent qu'au clic sur Fusionner, et le résultat revient aussitôt : rien n'est stocké, ce qui évite aussi de consommer les 10 places de documents du visiteur.
+
+**Mémoire** : une fusion garde plusieurs copies de ses fichiers en même temps (corps reçu, entrée du sous-processus, résultat). D'où 50 Mo au plus, et une fusion à la fois (`MAX_CONCURRENT_MERGES`), en plus des places d'envoi.
+
+**Grille réordonnable maison** (`SortableGrid`) : événements pointeur, sans bibliothèque, comme le caviardage et le zoom. À la souris, on glisse après 5 px ; au doigt, après un appui long de 250 ms, pour qu'un simple balayage fasse toujours défiler la page (le défilement tactile est ensuite bloqué pendant le glisser) ; au clavier, flèches ← et →, avec une annonce pour les lecteurs d'écran.
+

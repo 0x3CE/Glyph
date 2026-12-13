@@ -22,8 +22,9 @@ export interface PageContent {
   eyebrow?: string;
   h1: string;
   intro: string;
-  /** "upload": a drop zone that opens the editor with `intent`; "check": the PDF inspector. */
-  widget?: "upload" | "check";
+  /** "upload": a drop zone that opens the editor with `intent`; "check": the
+   * PDF inspector; "merge": the PDF merger (components/MergeWorkbench). */
+  widget?: "upload" | "check" | "merge";
   intent?: EditorIntent;
   sections: Section[];
   faq?: { q: string; a: string }[];

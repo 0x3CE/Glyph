@@ -1062,3 +1062,165 @@ class ReplaceTests(unittest.TestCase):
             self.assertFalse(main.undo(document_id).can_undo)
         finally:
             documents.delete(document_id)
+
+
+class MergeTests(unittest.TestCase):
+    """Merging is building a new PDF from an explicit list of (file, page,
+    rotation): reordering, deleting (leaving out) and rotating included."""
+
+    def _pdf(self, label: str, pages: int) -> bytes:
+        doc = pymupdf.open()
+        for i in range(pages):
+            doc.new_page().insert_text((72, 72), f"{label}{i + 1}", fontsize=14)
+        return doc.tobytes()
+
+    def _texts(self, pdf: bytes) -> list[str]:
+        return [page.get_text().strip() for page in pymupdf.open(stream=pdf)]
+
+    def test_pages_of_several_files_in_any_order_with_rotation(self):
+        a, b = self._pdf("A", 3), self._pdf("B", 2)
+        meta, out = pdf_engine.worker_merge([a, b], [(1, 1, 0), (0, 0, 90), (1, 0, 0), (0, 2, 0)])
+        self.assertEqual(meta["pages"], 4)
+        self.assertEqual(self._texts(out), ["B2", "A1", "B1", "A3"])  # A2 left out
+        self.assertEqual([p.rotation for p in pymupdf.open(stream=out)], [0, 90, 0, 0])
+
+    def test_rotation_adds_to_the_page_own_rotation(self):
+        doc = pymupdf.open()
+        doc.new_page().set_rotation(90)
+        _meta, out = pdf_engine.worker_merge([doc.tobytes()], [(0, 0, 270)])
+        self.assertEqual(pymupdf.open(stream=out)[0].rotation, 0)
+
+    def test_consecutive_pages_are_copied_in_one_run(self):
+        from app.pdf_engine.assemble import _runs
+
+        self.assertEqual(
+            _runs([(0, 0, 0), (0, 1, 0), (0, 2, 0), (1, 0, 0), (0, 3, 90), (0, 4, 90), (0, 6, 90)]),
+            [(0, 0, 2, 0), (1, 0, 0, 0), (0, 3, 4, 90), (0, 6, 6, 90)],
+        )
+
+    def test_shared_resources_are_not_duplicated(self):
+        # A 20-page document with one image on every page: merging all its
+        # pages must not store the image 20 times.
+        img = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 300, 300), False)
+        img.clear_with(120)
+        png = img.tobytes("png")
+        doc = pymupdf.open()
+        for _ in range(20):
+            doc.new_page().insert_image(pymupdf.Rect(50, 50, 350, 350), stream=png)
+        src = doc.tobytes(garbage=3, deflate=True)
+        _meta, out = pdf_engine.worker_merge([src], [(0, i, 0) for i in reversed(range(20))])
+        self.assertLess(len(out), len(src) * 1.5)
+
+    def test_out_of_range_page_or_file_is_refused(self):
+        a = self._pdf("A", 2)
+        with self.assertRaises(IndexError):
+            pdf_engine.worker_merge([a], [(0, 2, 0)])
+        with self.assertRaises(IndexError):
+            pdf_engine.worker_merge([a], [(1, 0, 0)])
+
+    def test_password_protected_file_is_refused(self):
+        doc = pymupdf.open()
+        doc.new_page()
+        locked = doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
+        with self.assertRaises(pdf_engine.EncryptedPdfError):
+            pdf_engine.worker_merge([locked], [(0, 0, 0)])
+
+    def test_manifest_validation(self):
+        from pydantic import ValidationError
+
+        from app.schemas import MergeManifest
+
+        MergeManifest(files=[10, 20], pages=[(1, 0, 180), (0, 3, 0)])
+        for bad in [
+            {"files": [10], "pages": [(1, 0, 0)]},  # no file 1
+            {"files": [10], "pages": [(0, -1, 0)]},
+            {"files": [10], "pages": [(0, 0, 45)]},
+            {"files": [10], "pages": []},
+            {"files": [10] * 21, "pages": [(0, 0, 0)]},
+            {"files": [10], "pages": [(0, 0, 0)] * 501},
+        ]:
+            with self.assertRaises(ValidationError, msg=bad):
+                MergeManifest(**bad)
+
+
+class BundleTests(unittest.TestCase):
+    """Several files in one raw body (app/bundles.py)."""
+
+    def _bundle(self, manifest: dict, *files: bytes) -> bytes:
+        import json
+
+        head = json.dumps(manifest).encode()
+        return len(head).to_bytes(4, "big") + head + b"".join(files)
+
+    def test_round_trip(self):
+        from app.bundles import parse_bundle
+
+        manifest, files = parse_bundle(self._bundle({"files": [3, 2], "pages": []}, b"abc", b"de"))
+        self.assertEqual(files, [b"abc", b"de"])
+        self.assertEqual(manifest["pages"], [])
+
+    def test_malformed_bodies_are_refused(self):
+        from app.bundles import BundleError, parse_bundle
+
+        good = self._bundle({"files": [3]}, b"abc")
+        for bad in [
+            b"",
+            b"\x00\x00\x00\x00",
+            b"\xff\xff\xff\xff" + b"{}",
+            good + b"extra",
+            good[:-1],
+            self._bundle({"files": [0]}),
+            self._bundle({"files": "3"}, b"abc"),
+            self._bundle([3], b"abc"),
+            (5).to_bytes(4, "big") + b"nope!" + b"abc",
+        ]:
+            with self.assertRaises(BundleError, msg=bad[:40]):
+                parse_bundle(bad)
+
+
+class MergeRouteTests(unittest.TestCase):
+    """The /api/merge route, with the sandbox replaced by a direct call."""
+
+    def _call(self, body: bytes):
+        import asyncio
+
+        from starlette.requests import Request
+
+        from app import main
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        request = Request({"type": "http", "method": "POST", "headers": [], "path": "/api/merge"}, receive)
+        from app.isolation import SandboxError
+
+        def run_inline(fn, *args):  # what run_isolated does with a worker's exception
+            try:
+                return fn(*args)
+            except Exception as e:  # noqa: BLE001
+                raise SandboxError(str(e), kind=type(e).__name__) from e
+
+        with mock.patch.object(main, "run_isolated", run_inline):
+            return asyncio.run(main.merge(request))
+
+    def test_merged_pdf_comes_back(self):
+        a, b = MergeTests()._pdf("A", 2), MergeTests()._pdf("B", 1)
+        body = BundleTests()._bundle({"files": [len(a), len(b)], "pages": [[1, 0, 0], [0, 1, 0]]}, a, b)
+        res = self._call(body)
+        self.assertEqual(res.media_type, "application/pdf")
+        self.assertEqual(res.headers["x-page-count"], "2")
+        self.assertEqual(MergeTests()._texts(res.body), ["B1", "A2"])
+
+    def test_bad_requests_get_4xx(self):
+        from fastapi import HTTPException
+
+        a = MergeTests()._pdf("A", 1)
+        for body, status in [
+            (b"garbage", 400),
+            (BundleTests()._bundle({"files": [len(a)], "pages": [[0, 0, 33]]}, a), 422),
+            (BundleTests()._bundle({"files": [len(a)], "pages": [[0, 5, 0]]}, a), 400),
+            (BundleTests()._bundle({"files": [3], "pages": [[0, 0, 0]]}, b"abc"), 422),
+        ]:
+            with self.assertRaises(HTTPException) as ctx:
+                self._call(body)
+            self.assertEqual(ctx.exception.status_code, status, body[:60])

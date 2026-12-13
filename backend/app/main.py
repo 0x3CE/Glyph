@@ -17,6 +17,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ValidationError
 
 from . import documents
+from .bundles import BundleError, parse_bundle
 from .isolation import SandboxBusyError, SandboxError, run_isolated, warm_up
 from .pdf_engine import (
     worker_add_signature,
@@ -24,6 +25,7 @@ from .pdf_engine import (
     worker_extract_structure,
     worker_find,
     worker_inspect,
+    worker_merge,
     worker_redact,
     worker_replace_page,
     worker_sanitize,
@@ -35,6 +37,8 @@ from .schemas import (
     FindResult,
     HistoryResponse,
     InspectReport,
+    MergeManifest,
+    MergeResult,
     PageReplaceResult,
     PageStructure,
     RedactRequest,
@@ -48,6 +52,11 @@ from .schemas import (
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "20")) * 1024 * 1024
 MAX_SIGNATURE_BYTES = int(os.environ.get("MAX_SIGNATURE_MB", "5")) * 1024 * 1024
+# Merging PDFs: all the files of one request together. A merge holds several
+# copies of that in memory at once (body, sandbox input, result), so merges
+# also run one at a time (MAX_CONCURRENT_MERGES), on top of the upload slots.
+MAX_MERGE_BYTES = int(os.environ.get("MAX_MERGE_MB", "50")) * 1024 * 1024
+MAX_CONCURRENT_MERGES = int(os.environ.get("MAX_CONCURRENT_MERGES", "1"))
 # Find & replace: lines edited per sandbox run (one page each) and per
 # request, and pages per request -- each page is one sandbox run (~1 s on a
 # small CPU), so without this one request could hold a sandbox slot for
@@ -123,20 +132,26 @@ def _valid_rect(bbox: tuple[float, float, float, float]) -> bool:
 
 
 _UPLOAD_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
+_MERGE_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_MERGES)
 
 
 @asynccontextmanager
-async def _upload_slot():
-    """Held for a whole upload-type request (body read, processing, storing):
-    the body stays in memory that long."""
+async def _slot(semaphore: asyncio.Semaphore):
+    """Waits up to UPLOAD_QUEUE_TIMEOUT_SECONDS for `semaphore`, else 503."""
     try:
-        await asyncio.wait_for(_UPLOAD_SLOTS.acquire(), UPLOAD_QUEUE_TIMEOUT_SECONDS)
+        await asyncio.wait_for(semaphore.acquire(), UPLOAD_QUEUE_TIMEOUT_SECONDS)
     except TimeoutError as e:
         raise HTTPException(503, "server busy, please retry in a moment") from e
     try:
         yield
     finally:
-        _UPLOAD_SLOTS.release()
+        semaphore.release()
+
+
+def _upload_slot():
+    """Held for a whole upload-type request (body read, processing, storing):
+    the body stays in memory that long."""
+    return _slot(_UPLOAD_SLOTS)
 
 
 async def _read_body(request: Request, limit: int, what: str) -> bytes:
@@ -379,6 +394,37 @@ def replace(document_id: str, body: ReplaceRequest) -> ReplaceResponse:
     return ReplaceResponse(
         replaced=replaced, lines=lines, pages=changed, truncated=truncated, font_substituted=substituted
     )
+
+
+@app.post("/api/merge")
+async def merge(request: Request) -> Response:
+    """Merging PDFs: the files and the order of their pages come as a bundle
+    (app/bundles.py), the merged PDF goes straight back. Nothing is stored."""
+    async with _upload_slot(), _slot(_MERGE_SLOTS):
+        raw = await _read_body(request, MAX_MERGE_BYTES, "files")
+        try:
+            manifest, sources = parse_bundle(raw)
+        except BundleError as e:
+            raise HTTPException(400, f"invalid request: {e}") from e
+        del raw  # the files now live in `sources`; don't keep two copies
+        try:
+            plan = MergeManifest.model_validate(manifest)
+        except ValidationError as e:
+            raise HTTPException(422, "invalid merge request") from e
+        try:
+            meta, merged = await run_in_threadpool(run_isolated, worker_merge, sources, plan.pages)
+        except SandboxBusyError as e:
+            raise HTTPException(503, str(e)) from e
+        except SandboxError as e:
+            if e.kind == "EncryptedPdfError":
+                raise HTTPException(400, "a file is password-protected") from e
+            if e.kind in ("IndexError", "ValueError"):
+                raise HTTPException(400, f"invalid merge request: {e}") from e
+            raise HTTPException(422, "a file could not be read as a PDF") from e
+    result = _validated(MergeResult, meta)
+    if merged is None:
+        raise HTTPException(422, "failed to process PDF")
+    return Response(content=merged, media_type="application/pdf", headers={"X-Page-Count": str(result.pages)})
 
 
 @app.post("/api/inspect", response_model=InspectReport)

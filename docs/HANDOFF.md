@@ -102,6 +102,7 @@ Le processus API ne lit jamais un PDF lui-même : il transmet les octets à un s
 | `app/[lang]/[slug]/page.tsx` + `components/SeoPage.tsx` | Rendu d'une page de contenu : hero, widget (dépôt de fichier ou vérificateur), sections, FAQ, JSON-LD |
 | `components/UploadDropzone.tsx`, `lib/pending-upload.ts` | Dépôt sur une page de contenu : le fichier est passé à l'éditeur, qui ouvre l'outil voulu (caviardage, signature, remplacer) |
 | `components/PdfChecker.tsx` | Le vérificateur de PDF caviardé et son rapport |
+| `components/MergeWorkbench.tsx`, `components/SortableGrid.tsx` | La fusion de PDF : vignettes rendues par pdf.js dans le navigateur, grille réordonnable (souris, appui long au doigt, flèches du clavier), envoi en un seul « bundle » |
 | `components/SignatureModal.tsx`, `SignaturePlacer.tsx` | Capture puis placement de la signature |
 | `lib/api-client.ts` | Tous les appels au backend, typés |
 | `lib/brand.ts` | Le logo : un « G » en Rozha One (OFL) converti en tracés, source unique de l'en-tête, de l'icône iPhone et de l'image de partage ; `app/icon.svg` en reprend le tracé |
@@ -229,6 +230,7 @@ Toutes les routes sont sous `/api/documents` (sauf `/api/inspect`), sans authent
 | `POST /{id}/sanitize` | — | `removed` (clés traduites par le frontend) |
 | `POST /{id}/replace` | JSON `{"find", "replace", "match_case", "whole_word"}` | `replaced`, `lines`, `pages`, `truncated`, `font_substituted` |
 | `POST /api/inspect` (hors `/documents`) | Octets bruts du PDF, non conservé | Rapport : texte caché, caviardages non appliqués, texte invisible, métadonnées, versions, pièces jointes |
+| `POST /api/merge` (hors `/documents`) | « Bundle » : manifeste JSON (ordre des pages, rotations) + fichiers bout à bout (`app/bundles.py`) | Le PDF fusionné, en-tête `X-Page-Count` ; rien n'est conservé |
 | `POST /{id}/undo`, `POST /{id}/redo` | — | `cursor`, `can_undo`, `can_redo` |
 | `DELETE /{id}` | — | `{"ok": true}`, même si le document n'existe plus |
 
@@ -263,6 +265,7 @@ Le chemin testé : backend sur Render (Docker, via `render.yaml`), frontend sur 
 | `DOCUMENT_TTL_MINUTES` | backend | 30 | Inactivité avant suppression |
 | `DOCUMENT_MAX_MB` | backend | 60 | Historique max d'un document |
 | `STORE_MAX_MB` / `MAX_DOCUMENTS` | backend | 200 / 200 | Plafonds de la mémoire totale |
+| `MAX_MERGE_MB` / `MAX_CONCURRENT_MERGES` | backend | 50 / 1 | Taille de l'ensemble des fichiers d'une fusion, et fusions traitées en même temps |
 | `MAX_CONCURRENT_UPLOADS` | backend | 4 | Envois (upload, vérificateur, signature) traités en même temps ; les autres attendent 10 s, puis `503` |
 | `ENABLE_API_DOCS` | backend | absent | `1` pour servir `/docs` et `/openapi.json` en local |
 | `MAX_DOCUMENTS_PER_OWNER` | backend | 10 | Documents ouverts en même temps par visiteur (même IP) ; au-delà, `429` |

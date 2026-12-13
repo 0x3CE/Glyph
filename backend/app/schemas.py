@@ -1,4 +1,4 @@
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class SpanOut(BaseModel):
@@ -116,3 +116,29 @@ class PageReplaceResult(BaseModel):
     lines: int
     remaining_lines: int
     font_substituted: bool
+
+
+# Merging PDFs: the manifest of the bundle (app/bundles.py) and the result.
+MERGE_MAX_FILES = 20
+MERGE_MAX_PAGES = 500
+
+
+class MergeManifest(BaseModel):
+    files: list[int] = Field(min_length=1, max_length=MERGE_MAX_FILES)  # sizes, checked by parse_bundle
+    # (file index, page index, extra rotation), in the final order.
+    pages: list[tuple[int, int, int]] = Field(min_length=1, max_length=MERGE_MAX_PAGES)
+
+    @model_validator(mode="after")
+    def _pages_point_to_files(self) -> "MergeManifest":
+        for file_index, page_index, rotation in self.pages:
+            if not 0 <= file_index < len(self.files):
+                raise ValueError("page refers to a missing file")
+            if page_index < 0:
+                raise ValueError("page index must be positive")
+            if rotation not in (0, 90, 180, 270):
+                raise ValueError("rotation must be 0, 90, 180 or 270")
+        return self
+
+
+class MergeResult(BaseModel):
+    pages: int
