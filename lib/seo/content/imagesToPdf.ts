@@ -5,7 +5,7 @@ export const imagesToPdf: LocalizedContent = {
     nav: "Convertir des images en PDF",
     metaTitle: "Convertir des images JPG ou PNG en PDF | Glyph",
     metaDescription:
-      "Transforme tes photos et images (JPG, PNG, photos d'iPhone) en un seul PDF, dans l'ordre que tu veux, au format A4 ou à la taille des images. Gratuit, sans compte.",
+      "Transforme tes photos et images (JPG, PNG, HEIC d'iPhone) en un seul PDF, dans l'ordre que tu veux, au format A4 ou à la taille des images. Gratuit, sans compte.",
     eyebrow: "Gratuit · sans compte",
     h1: "Convertir des images en PDF",
     intro:
@@ -42,7 +42,7 @@ export const imagesToPdf: LocalizedContent = {
         h2: "Formats et qualité",
         blocks: [
           {
-            p: "JPG et PNG partout ; WebP, GIF et la plupart des autres formats selon ton navigateur. Les photos d'iPhone (HEIC) passent sur iPhone, iPad et dans Safari ; ailleurs, enregistre-les d'abord en JPG.",
+            p: "JPG, PNG et **les photos d'iPhone (HEIC)**, dans tous les navigateurs, y compris Chrome, Firefox, Windows et Android ; WebP, GIF et la plupart des autres formats selon ton navigateur. Les photos HEIC sont décodées dans ton navigateur : elles ne partent pas plus tôt que les autres.",
           },
           {
             p: "Les images sont préparées **dans ton navigateur** : les très grandes photos sont ramenées à 3000 pixels de côté, assez pour imprimer une page A4 nettement. Les PNG restent sans perte.",
@@ -75,8 +75,8 @@ export const imagesToPdf: LocalizedContent = {
         a: "Oui, jusqu'à 30, une par page, dans l'ordre que tu choisis.",
       },
       {
-        q: "Peut-on convertir des photos d'iPhone ?",
-        a: "Oui depuis un iPhone, un iPad ou Safari sur Mac. Sur Chrome ou Windows, le format HEIC n'est pas lisible : enregistre d'abord les photos en JPG.",
+        q: "Peut-on convertir des photos d'iPhone (HEIC) ?",
+        a: "Oui, directement, dans tous les navigateurs : pas besoin de les convertir en JPG avant. Depuis un iPhone, tu peux aussi les choisir dans l'app Photos.",
       },
       {
         q: "Est-ce gratuit ?",
@@ -89,7 +89,7 @@ export const imagesToPdf: LocalizedContent = {
     nav: "Images to PDF",
     metaTitle: "Convert JPG or PNG images to PDF | Glyph",
     metaDescription:
-      "Turn your photos and images (JPG, PNG, iPhone photos) into one PDF, in the order you want, on A4 pages or at image size. Free, no account.",
+      "Turn your photos and images (JPG, PNG, iPhone HEIC) into one PDF, in the order you want, on A4 pages or at image size. Free, no account.",
     eyebrow: "Free · no account",
     h1: "Convert images to PDF",
     intro:
@@ -126,7 +126,7 @@ export const imagesToPdf: LocalizedContent = {
         h2: "Formats and quality",
         blocks: [
           {
-            p: "JPG and PNG everywhere; WebP, GIF and most other formats depending on your browser. iPhone photos (HEIC) work on iPhone, iPad and in Safari; elsewhere, save them as JPG first.",
+            p: "JPG, PNG and **iPhone photos (HEIC)**, in every browser, Chrome, Firefox, Windows and Android included; WebP, GIF and most other formats depending on your browser. HEIC photos are decoded in your browser: they're sent no earlier than the others.",
           },
           {
             p: "Images are prepared **in your browser**: very large photos are scaled down to 3000 pixels on their long side, enough to print an A4 page sharply. PNGs stay lossless.",
@@ -159,8 +159,8 @@ export const imagesToPdf: LocalizedContent = {
         a: "Yes, up to 30, one per page, in the order you choose.",
       },
       {
-        q: "Can I convert iPhone photos?",
-        a: "Yes from an iPhone, an iPad or Safari on a Mac. On Chrome or Windows, the HEIC format can't be read: save the photos as JPG first.",
+        q: "Can I convert iPhone photos (HEIC)?",
+        a: "Yes, directly, in every browser: no need to convert them to JPG first. On an iPhone, you can also pick them straight from the Photos app.",
       },
       {
         q: "Is it free?",

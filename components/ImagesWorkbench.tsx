@@ -14,8 +14,11 @@ import type { Locale } from "@/lib/i18n";
 // some, pick a page size and margins, create the PDF (POST
 // /api/images-to-pdf, nothing kept). Each image is prepared here first:
 // the browser applies the photo's EXIF orientation, reads formats the
-// server doesn't (HEIC on Safari, WebP, GIF…), and scales down huge photos,
-// so the PDF looks exactly like the previews and only JPEG or PNG is sent.
+// server doesn't (WebP, GIF…), and scales down huge photos, so the PDF looks
+// exactly like the previews and only JPEG or PNG is sent. iPhone photos
+// (HEIC) are read natively by Safari only; elsewhere, a libheif decoder
+// compiled to WebAssembly (the heic-to package) takes over, downloaded only
+// when such a photo shows up.
 
 // Same limits as the backend (IMAGES_MAX_FILES, MAX_MERGE_MB).
 const MAX_IMAGES = 30;
@@ -38,11 +41,37 @@ interface Result {
   pageCount: number;
 }
 
-/** The image as the browser shows it (EXIF orientation applied), at most
+// HEIF brands found after "ftyp" at the start of the file: HEIC photos from
+// iPhones (heic, heix, mif1…), HEVC image sequences.
+const HEIF_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis", "hevm", "hevs", "mif1", "msf1"]);
+
+/** By name, type, or content: an iPhone photo renamed to .jpg is still HEIC. */
+async function isHeif(file: File): Promise<boolean> {
+  if (/\.hei[cf]$/i.test(file.name) || /^image\/hei[cf]/.test(file.type)) return true;
+  const head = new Uint8Array(await file.slice(4, 12).arrayBuffer());
+  const text = String.fromCharCode(...head);
+  return text.startsWith("ftyp") && HEIF_BRANDS.has(text.slice(4));
+}
+
+/** The image decoded, with its orientation applied. */
+async function decode(file: File): Promise<ImageBitmap> {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch (error) {
+    if (!(await isHeif(file))) throw error;
+    // Not Safari: decode the HEIC photo here (libheif applies its rotation),
+    // as a high-quality JPEG the browser can then read like any other.
+    const { heicTo } = await import("heic-to");
+    const jpeg = await heicTo({ blob: file, type: "image/jpeg", quality: 0.95 });
+    return createImageBitmap(jpeg, { imageOrientation: "from-image" });
+  }
+}
+
+/** The image as the browser shows it (orientation applied), at most
  * MAX_SIDE pixels long, re-encoded as PNG (kept for PNGs: transparency,
- * sharp text) or JPEG (everything else). */
+ * sharp text) or JPEG (everything else, HEIC included). */
 async function normalize(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const bitmap = await decode(file);
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const width = Math.max(1, Math.round(bitmap.width * scale));
   const height = Math.max(1, Math.round(bitmap.height * scale));
@@ -189,7 +218,7 @@ export function ImagesWorkbench({ locale }: { locale: Locale }) {
       {label}
       <input
         type="file"
-        accept="image/*"
+        accept="image/*,.heic,.heif"
         multiple
         hidden
         onChange={(e) => {

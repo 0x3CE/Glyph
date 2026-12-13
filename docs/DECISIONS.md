@@ -452,3 +452,5 @@ Second défaut révélé par ce fichier : ses quatre polices portent toutes le m
 
 **Sens de rotation** : `insert_image(rotate=…)` de PyMuPDF tourne dans le sens **inverse** des aiguilles d'une montre, alors que le bouton ↻ du site tourne dans le sens horaire. Le serveur convertit (`360 - r`). Un test vérifie le sens avec une image moitié rouge, moitié bleue.
 
+**Photos d'iPhone (HEIC)** : seul Safari sait les lire. Ailleurs (Chrome, Firefox, Windows, Android), `createImageBitmap` échoue ; si le fichier est bien un HEIF (extension, type, ou la marque après `ftyp` au début du fichier, pour une photo renommée en `.jpg`), le paquet `heic-to` (libheif compilé en WebAssembly, LGPL-3.0, compatible AGPL) la décode en JPEG qualité 0,95, puis elle suit le même chemin que les autres. Il est chargé par un `import()` dynamique : seuls les visiteurs qui déposent une photo HEIC hors de Safari le téléchargent. Le décodage reste dans le navigateur, donc la promesse « rien n'est envoyé avant de créer le PDF » tient aussi pour elles. Le champ de fichier accepte explicitement `.heic` et `.heif`, que certains systèmes ne rangent pas sous `image/*`.
+
