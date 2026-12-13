@@ -23,8 +23,9 @@ export interface PageContent {
   h1: string;
   intro: string;
   /** "upload": a drop zone that opens the editor with `intent`; "check": the
-   * PDF inspector; "merge": the PDF merger (components/MergeWorkbench). */
-  widget?: "upload" | "check" | "merge";
+   * PDF inspector; "merge", "compress", "images": the matching workbench
+   * (components/MergeWorkbench, CompressWorkbench, ImagesWorkbench). */
+  widget?: "upload" | "check" | "merge" | "compress" | "images";
   intent?: EditorIntent;
   sections: Section[];
   faq?: { q: string; a: string }[];

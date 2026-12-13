@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -141,4 +143,31 @@ class MergeManifest(BaseModel):
 
 
 class MergeResult(BaseModel):
+    pages: int
+
+
+# Compression and images to PDF.
+class CompressResult(BaseModel):
+    optimized: bool  # False: already as small as this level makes it
+
+
+IMAGES_MAX_FILES = 30
+
+
+class ImagesManifest(BaseModel):
+    files: list[int] = Field(min_length=1, max_length=IMAGES_MAX_FILES)  # sizes, checked by parse_bundle
+    rotations: list[int]  # clockwise, one per image
+    page: Literal["a4", "letter", "fit"] = "a4"
+    margin: Literal["none", "small"] = "small"
+
+    @model_validator(mode="after")
+    def _one_rotation_per_image(self) -> "ImagesManifest":
+        if len(self.rotations) != len(self.files):
+            raise ValueError("one rotation per image")
+        if any(r not in (0, 90, 180, 270) for r in self.rotations):
+            raise ValueError("rotation must be 0, 90, 180 or 270")
+        return self
+
+
+class ImagesResult(BaseModel):
     pages: int

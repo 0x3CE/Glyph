@@ -1194,7 +1194,7 @@ class MergeRouteTests(unittest.TestCase):
         request = Request({"type": "http", "method": "POST", "headers": [], "path": "/api/merge"}, receive)
         from app.isolation import SandboxError
 
-        def run_inline(fn, *args):  # what run_isolated does with a worker's exception
+        def run_inline(fn, *args, **_limits):  # what run_isolated does with a worker's exception
             try:
                 return fn(*args)
             except Exception as e:  # noqa: BLE001
@@ -1224,3 +1224,169 @@ class MergeRouteTests(unittest.TestCase):
             with self.assertRaises(HTTPException) as ctx:
                 self._call(body)
             self.assertEqual(ctx.exception.status_code, status, body[:60])
+
+
+def _photo_pdf(pages: int = 3) -> bytes:
+    """Full-page photos at about 290 dpi, like a phone scan: noisy, so JPEG
+    can't shrink them to nothing."""
+    import random
+
+    rng = random.Random(1)
+    w, h = 2400, 3200
+    data = bytearray(w * h * 3)
+    for i in range(0, len(data), 3):
+        x, y = (i // 3) % w, (i // 3) // w
+        data[i], data[i + 1], data[i + 2] = (x * 7 + y) % 256, (y * 3) % 256, rng.randint(0, 40) + (x + y) % 200
+    jpg = pymupdf.Pixmap(pymupdf.csRGB, w, h, bytes(data), False).tobytes("jpg", jpg_quality=95)
+    doc = pymupdf.open()
+    for i in range(pages):
+        page = doc.new_page()
+        page.insert_image(page.rect, stream=jpg)
+        page.insert_text((72, 72), f"Page {i + 1} text", fontsize=20)
+    return doc.tobytes()
+
+
+class CompressTests(unittest.TestCase):
+    """Three levels; text untouched; never bigger than the original."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = _photo_pdf()
+
+    def test_levels_shrink_more_and_more_and_keep_the_text(self):
+        sizes = {}
+        for level in ("light", "recommended", "strong"):
+            meta, out = pdf_engine.worker_compress(self.src, level)
+            sizes[level] = len(out)
+            self.assertIn("Page 1 text", pymupdf.open(stream=out)[0].get_text())
+        self.assertLess(sizes["recommended"], len(self.src) / 2)
+        self.assertLess(sizes["strong"], sizes["recommended"] / 2)
+
+    def test_recommended_halves_a_300_dpi_image(self):
+        _meta, out = pdf_engine.worker_compress(self.src, "recommended")
+        image = pymupdf.open(stream=out)[0].get_images(full=True)[0]
+        self.assertEqual((image[2], image[3]), (1200, 1600))
+
+    def test_never_bigger_than_the_original(self):
+        already = pdf_engine.compress_pdf(self.src, "strong")
+        meta, out = pdf_engine.worker_compress(already, "light")
+        if not meta["optimized"]:
+            self.assertEqual(out, already)
+        self.assertLessEqual(len(out), len(already))
+
+    def test_password_protected_file_is_refused(self):
+        doc = pymupdf.open()
+        doc.new_page()
+        locked = doc.tobytes(encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="secret", owner_pw="owner")
+        with self.assertRaises(pdf_engine.EncryptedPdfError):
+            pdf_engine.worker_compress(locked, "recommended")
+
+
+def _two_color_png(width: int, height: int) -> bytes:
+    """Left half red, right half blue: shows which way an image turned."""
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, width, height), False)
+    for x in range(width):
+        for y in range(height):
+            pix.set_pixel(x, y, (255, 0, 0) if x < width // 2 else (0, 0, 255))
+    return pix.tobytes("png")
+
+
+class ImagesToPdfTests(unittest.TestCase):
+    """One image per page, centered, proportions kept, page turned to match."""
+
+    def test_page_orientation_follows_the_image(self):
+        landscape, portrait = _two_color_png(60, 40), _two_color_png(40, 60)
+        meta, out = pdf_engine.worker_images_to_pdf([landscape, portrait], [0, 0], "a4", "none")
+        self.assertEqual(meta["pages"], 2)
+        doc = pymupdf.open(stream=out)
+        self.assertGreater(doc[0].rect.width, doc[0].rect.height)  # landscape A4
+        self.assertLess(doc[1].rect.width, doc[1].rect.height)
+        self.assertAlmostEqual(doc[1].rect.width, 595.28, places=1)
+
+    def test_fit_page_takes_the_image_proportions(self):
+        _meta, out = pdf_engine.worker_images_to_pdf([_two_color_png(80, 40)], [0], "fit", "none")
+        rect = pymupdf.open(stream=out)[0].rect
+        self.assertAlmostEqual(rect.width / rect.height, 2.0, places=2)
+
+    def test_margin_keeps_the_image_off_the_edges(self):
+        _meta, out = pdf_engine.worker_images_to_pdf([_two_color_png(40, 60)], [0], "a4", "small")
+        x0, y0, x1, y1 = pymupdf.open(stream=out)[0].get_image_info()[0]["bbox"]
+        self.assertGreaterEqual(x0, 28)
+        self.assertGreaterEqual(y0, 28)
+
+    def test_rotation_is_clockwise_like_the_button(self):
+        # Turned 90° clockwise, the red left half ends up on top.
+        _meta, out = pdf_engine.worker_images_to_pdf([_two_color_png(60, 40)], [90], "fit", "none")
+        page = pymupdf.open(stream=out)[0]
+        self.assertLess(page.rect.width, page.rect.height)  # now portrait
+        pix = page.get_pixmap()
+        top = pix.pixel(pix.width // 2, pix.height // 4)
+        bottom = pix.pixel(pix.width // 2, pix.height * 3 // 4)
+        self.assertEqual(top, (255, 0, 0))
+        self.assertEqual(bottom, (0, 0, 255))
+
+    def test_only_jpeg_and_png(self):
+        with self.assertRaises(pdf_engine.UnsupportedImageError):
+            pdf_engine.worker_images_to_pdf([b"GIF89a" + b"\x00" * 20], [0], "a4", "none")
+        with self.assertRaises(pdf_engine.UnsupportedImageError):
+            pdf_engine.worker_images_to_pdf([b"\x89PNG\r\n\x1a\n" + b"broken"], [0], "a4", "none")
+
+    def test_manifest_validation(self):
+        from pydantic import ValidationError
+
+        from app.schemas import ImagesManifest
+
+        ImagesManifest(files=[10, 20], rotations=[0, 270], page="fit", margin="none")
+        for bad in [
+            {"files": [10, 20], "rotations": [0]},
+            {"files": [10], "rotations": [45]},
+            {"files": [10], "rotations": [0], "page": "a3"},
+            {"files": [10] * 31, "rotations": [0] * 31},
+        ]:
+            with self.assertRaises(ValidationError, msg=bad):
+                ImagesManifest(**bad)
+
+
+class CompressAndImagesRouteTests(unittest.TestCase):
+    """The routes, with the sandbox replaced by a direct call."""
+
+    def _post(self, handler, body: bytes, **params):
+        import asyncio
+
+        from starlette.requests import Request
+
+        from app import main
+        from app.isolation import SandboxError
+
+        async def receive():
+            return {"type": "http.request", "body": body, "more_body": False}
+
+        def run_inline(fn, *args, **_limits):
+            try:
+                return fn(*args)
+            except Exception as e:  # noqa: BLE001
+                raise SandboxError(str(e), kind=type(e).__name__) from e
+
+        request = Request({"type": "http", "method": "POST", "headers": [], "path": "/"}, receive)
+        with mock.patch.object(main, "run_isolated", run_inline):
+            return asyncio.run(getattr(main, handler)(request, **params))
+
+    def test_compress_route(self):
+        res = self._post("compress", _photo_pdf(1), level="strong")
+        self.assertEqual(res.headers["x-optimized"], "1")
+        self.assertEqual(res.media_type, "application/pdf")
+
+    def test_images_route(self):
+        png = _two_color_png(40, 60)
+        body = BundleTests()._bundle({"files": [len(png), len(png)], "rotations": [0, 90], "page": "a4"}, png, png)
+        res = self._post("images_to_pdf", body)
+        self.assertEqual(res.headers["x-page-count"], "2")
+
+    def test_images_route_refuses_other_formats(self):
+        from fastapi import HTTPException
+
+        gif = b"GIF89a" + b"\x00" * 20
+        body = BundleTests()._bundle({"files": [len(gif)], "rotations": [0]}, gif)
+        with self.assertRaises(HTTPException) as ctx:
+            self._post("images_to_pdf", body)
+        self.assertEqual(ctx.exception.status_code, 400)

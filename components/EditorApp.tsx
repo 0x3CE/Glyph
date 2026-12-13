@@ -352,16 +352,26 @@ export function EditorApp() {
                     <button role="menuitem" onClick={handleSanitize}>
                       {t.tools.sanitize}
                     </button>
-                    {/* A new tab: leaving this page would close the open document. */}
-                    <a
-                      role="menuitem"
-                      href={pagePath("merge", locale)}
-                      target="_blank"
-                      rel="noopener"
-                      onClick={() => setToolsOpen(false)}
-                    >
-                      {t.tools.merge} ↗
-                    </a>
+                    {/* Other tools open in a new tab: leaving this page would
+                        close the open document. */}
+                    {(
+                      [
+                        ["merge", t.tools.merge],
+                        ["compress", t.tools.compress],
+                        ["imagesToPdf", t.tools.imagesToPdf],
+                      ] as const
+                    ).map(([page, label]) => (
+                      <a
+                        key={page}
+                        role="menuitem"
+                        href={pagePath(page, locale)}
+                        target="_blank"
+                        rel="noopener"
+                        onClick={() => setToolsOpen(false)}
+                      >
+                        {label} ↗
+                      </a>
+                    ))}
                   </div>
                 )}
               </div>

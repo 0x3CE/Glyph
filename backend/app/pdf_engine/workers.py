@@ -15,6 +15,8 @@ from typing import Any
 import pymupdf
 
 from .assemble import assemble_pages
+from .compress import compress_pdf
+from .images import images_to_pdf
 from .editor import apply_block_edit
 from .redaction import inspect_document, redact_areas, sanitize_document
 from .replace import compile_search, count_matches, replace_on_page
@@ -172,5 +174,23 @@ def worker_merge(sources: list[bytes], pages: list[tuple[int, int, int]]) -> tup
     out = assemble_pages(sources, pages)
     buf = io.BytesIO()
     # garbage=3: resources several source pages shared are stored once.
+    out.save(buf, garbage=3, deflate=True)
+    return {"pages": out.page_count}, buf.getvalue()
+
+
+def worker_compress(pdf_bytes: bytes, level: str) -> tuple[Meta, bytes]:
+    """The PDF compressed at `level` (compress.LEVELS). If that doesn't make
+    it smaller (already optimized), the original comes back unchanged."""
+    out = compress_pdf(pdf_bytes, level)
+    if len(out) >= len(pdf_bytes):
+        return {"optimized": False}, pdf_bytes
+    return {"optimized": True}, out
+
+
+def worker_images_to_pdf(
+    images: list[bytes], rotations: list[int], page_size: str, margin: str
+) -> tuple[Meta, bytes]:
+    out = images_to_pdf(images, rotations, page_size, margin)
+    buf = io.BytesIO()
     out.save(buf, garbage=3, deflate=True)
     return {"pages": out.page_count}, buf.getvalue()

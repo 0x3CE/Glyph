@@ -430,7 +430,25 @@ Second défaut révélé par ce fichier : ses quatre polices portent toutes le m
 
 **Vignettes dans le navigateur** : pdf.js dessine chaque page en miniature, une à la fois, avant tout envoi. Les fichiers ne partent qu'au clic sur Fusionner, et le résultat revient aussitôt : rien n'est stocké, ce qui évite aussi de consommer les 10 places de documents du visiteur.
 
-**Mémoire** : une fusion garde plusieurs copies de ses fichiers en même temps (corps reçu, entrée du sous-processus, résultat). D'où 50 Mo au plus, et une fusion à la fois (`MAX_CONCURRENT_MERGES`), en plus des places d'envoi.
+**Mémoire** : une fusion garde plusieurs copies de ses fichiers en même temps (corps reçu, entrée du sous-processus, résultat). D'où 50 Mo au plus, et une opération lourde à la fois (`MAX_CONCURRENT_HEAVY`, partagé avec la compression et les images), en plus des places d'envoi.
 
 **Grille réordonnable maison** (`SortableGrid`) : événements pointeur, sans bibliothèque, comme le caviardage et le zoom. À la souris, on glisse après 5 px ; au doigt, après un appui long de 250 ms, pour qu'un simple balayage fasse toujours défiler la page (le défilement tactile est ensuite bloqué pendant le glisser) ; au clavier, flèches ← et →, avec une annonce pour les lecteurs d'écran.
+
+## Compression : MuPDF ne divise la résolution que par 2, 4…
+
+**Mesuré** sur une photo pleine page à 290 dpi : avec une cible de 150 dpi, `rewrite_images` ne réduisait **pas** l'image (2400 × 3200 px conservés, simplement recompressés en JPEG) : 1,9 Mo et plus lent. Avec n'importe quelle cible entre 100 et 145 dpi, l'image passait à 1200 × 1600 px (618 Ko) ; à 72 dpi, à 600 × 800 px. MuPDF ne sous-échantillonne que par un facteur entier (en pratique 2, 4…).
+
+**Niveaux retenus** (`pdf_engine/compress.py`) : « recommandé » vise 144 dpi (un 300 dpi devient 150 dpi), « fort » 72 dpi (un 300 dpi devient 75 dpi) avec un JPEG plus fort, « léger » ne touche pas aux images. Tous réécrivent le fichier avec `garbage=4`, `clean` et des flux d'objets compressés (sans perte), ce qui retire aussi les anciennes versions d'un PDF enregistré par ajout.
+
+**Les images noir et blanc ne sont jamais recompressées** (`bitonal=False`) : dans les scans d'imprimante, ce sont elles qui portent le texte (masques au format fax sur une photo de fond, voir « pdf.js : fournir ses ressources »). Vérifié sur une vraie facture scannée : les six masques restent intacts à tous les niveaux ; seul le fond est allégé.
+
+**Jamais plus lourd** : si le résultat n'est pas plus petit, l'original revient tel quel (`X-Optimized: 0`), et la page le dit.
+
+**Budget de calcul** : réencoder des photos coûte cher (jusqu'à 4 s pour une dizaine de pages ici, 3 à 5 fois plus sur Render). `run_isolated` accepte maintenant des limites propres à un appel (`cpu_seconds`, `timeout_seconds`) : la compression a 30 s de calcul, et une seule opération lourde tourne à la fois.
+
+## Images en PDF : préparées dans le navigateur
+
+**Pourquoi** : une photo de téléphone porte son orientation dans ses données EXIF, que le navigateur applique à l'affichage mais que MuPDF ignorerait ; les photos d'iPhone sont en HEIC, que le serveur ne lit pas. Le navigateur redessine donc chaque image (`createImageBitmap` avec `imageOrientation: "from-image"`), la réduit à 3000 px de grand côté (un A4 à environ 250 dpi) et la réencode en PNG (si c'en était un) ou en JPEG qualité 0,85. Le PDF ressemble ainsi exactement aux vignettes, et le serveur ne reçoit que du JPEG ou du PNG, vérifiés par leurs premiers octets.
+
+**Sens de rotation** : `insert_image(rotate=…)` de PyMuPDF tourne dans le sens **inverse** des aiguilles d'une montre, alors que le bouton ↻ du site tourne dans le sens horaire. Le serveur convertit (`360 - r`). Un test vérifie le sens avec une image moitié rouge, moitié bleue.
 

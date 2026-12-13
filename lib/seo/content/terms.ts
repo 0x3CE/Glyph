@@ -17,7 +17,7 @@ export const terms: LocalizedContent = {
         h2: "Objet",
         blocks: [
           {
-            p: "Glyph permet de modifier le texte d'un PDF, de le caviarder, d'en retirer les métadonnées, de le signer, de fusionner plusieurs PDF et de vérifier qu'un PDF caviardé ne cache plus rien. Ces conditions encadrent l'utilisation du site et de ces outils. L'éditeur est identifié dans les [mentions légales](@legalNotice).",
+            p: "Glyph permet de modifier le texte d'un PDF, de le caviarder, d'en retirer les métadonnées, de le signer, de le compresser, de fusionner plusieurs PDF, de convertir des images en PDF et de vérifier qu'un PDF caviardé ne cache plus rien. Ces conditions encadrent l'utilisation du site et de ces outils. L'éditeur est identifié dans les [mentions légales](@legalNotice).",
           },
         ],
       },
@@ -65,6 +65,7 @@ export const terms: LocalizedContent = {
               "fichiers de 20 Mo au plus, non protégés par mot de passe ;",
               "10 documents ouverts simultanément au plus par visiteur ;",
               "fusion : 20 fichiers et 50 Mo au plus, 500 pages dans le PDF obtenu ;",
+              "images en PDF : 30 images et 50 Mo au plus ;",
               "documents supprimés après 30 minutes d'inactivité, ou au redémarrage du serveur : téléchargez votre résultat avant de quitter la page.",
             ],
           },
@@ -129,7 +130,7 @@ export const terms: LocalizedContent = {
         h2: "Purpose",
         blocks: [
           {
-            p: "Glyph lets you edit the text of a PDF, redact it, remove its metadata, sign it, merge several PDFs, and check that a redacted PDF no longer hides anything. These terms govern the use of the site and these tools. The publisher is identified in the [legal notice](@legalNotice).",
+            p: "Glyph lets you edit the text of a PDF, redact it, remove its metadata, sign it, compress it, merge several PDFs, turn images into a PDF, and check that a redacted PDF no longer hides anything. These terms govern the use of the site and these tools. The publisher is identified in the [legal notice](@legalNotice).",
           },
         ],
       },
@@ -177,6 +178,7 @@ export const terms: LocalizedContent = {
               "files of 20 MB at most, not password-protected;",
               "at most 10 documents open at once per visitor;",
               "merging: 20 files and 50 MB at most, 500 pages in the resulting PDF;",
+              "images to PDF: 30 images and 50 MB at most;",
               "documents are deleted after 30 minutes of inactivity, or when the server restarts: download your result before leaving the page.",
             ],
           },

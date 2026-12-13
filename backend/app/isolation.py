@@ -88,24 +88,24 @@ class SandboxBusyError(SandboxError):
     """Every sandbox slot stayed taken for QUEUE_TIMEOUT_SECONDS."""
 
 
-def _set_limits() -> None:
+def _set_limits(cpu_seconds: int) -> None:
     # Best-effort: RLIMIT_AS in particular is not reliably settable on macOS
     # (used for local dev), but both limits apply on Linux (the deployment
     # target). Either way, the parent's watchdog still bounds a worker that
     # hangs instead of being killed for CPU/memory.
-    for res, limit in ((resource.RLIMIT_AS, MAX_MEMORY_BYTES), (resource.RLIMIT_CPU, MAX_CPU_SECONDS)):
+    for res, limit in ((resource.RLIMIT_AS, MAX_MEMORY_BYTES), (resource.RLIMIT_CPU, cpu_seconds)):
         try:
             resource.setrlimit(res, (limit, limit))
         except (ValueError, OSError):
             pass
 
 
-def _entrypoint(fn: Callable[..., Any], args: tuple[Any, ...], conn: Any, scratch_dir: str) -> None:
+def _entrypoint(fn: Callable[..., Any], args: tuple[Any, ...], conn: Any, scratch_dir: str, cpu_seconds: int) -> None:
     """Child side. `fn` must return `(meta, blob)`: JSON-serializable
     metadata, and raw bytes or None."""
     try:
         tempfile.tempdir = scratch_dir
-        _set_limits()
+        _set_limits(cpu_seconds)
         meta, blob = fn(*args)
         header = json.dumps({"status": "ok", "meta": meta, "has_blob": blob is not None}).encode()
     except Exception as e:  # noqa: BLE001 - any worker failure must reach the parent
@@ -135,19 +135,29 @@ def _parse_header(raw: bytes) -> dict[str, Any]:
     return header
 
 
-def run_isolated(fn: Callable[..., Any], *args: Any) -> tuple[Any, bytes | None]:
+def run_isolated(
+    fn: Callable[..., Any],
+    *args: Any,
+    cpu_seconds: int | None = None,
+    timeout_seconds: int | None = None,
+) -> tuple[Any, bytes | None]:
     """Runs fn(*args) to completion in an isolated subprocess and returns
     its `(meta, blob)` result. `fn` and `args` must be picklable (spawn
     re-imports the target module in the child) and must not rely on any
     state besides their arguments -- the whole point is that the child owns
     nothing the parent needs back if it dies. `meta` is untrusted data:
     validate it before use.
+
+    `cpu_seconds` / `timeout_seconds` raise the default limits
+    (SANDBOX_MAX_CPU_SECONDS / SANDBOX_TIMEOUT_SECONDS) for one call that
+    legitimately needs more, such as compressing a PDF full of photos.
     """
     if not _SLOTS.acquire(timeout=QUEUE_TIMEOUT_SECONDS):
         raise SandboxBusyError("server busy, please retry in a moment")
     scratch_dir = tempfile.mkdtemp(prefix="glyph-", dir=_SCRATCH_ROOT)
     parent_conn, child_conn = _CTX.Pipe(duplex=False)
-    proc = _CTX.Process(target=_entrypoint, args=(fn, args, child_conn, scratch_dir), daemon=True)
+    cpu = cpu_seconds or MAX_CPU_SECONDS
+    proc = _CTX.Process(target=_entrypoint, args=(fn, args, child_conn, scratch_dir, cpu), daemon=True)
     timed_out = threading.Event()
 
     def _watchdog() -> None:
@@ -157,7 +167,7 @@ def run_isolated(fn: Callable[..., Any], *args: Any) -> tuple[Any, bytes | None]
         timed_out.set()
         proc.kill()
 
-    timer = threading.Timer(TIMEOUT_SECONDS, _watchdog)
+    timer = threading.Timer(timeout_seconds or TIMEOUT_SECONDS, _watchdog)
     try:
         proc.start()
         child_conn.close()

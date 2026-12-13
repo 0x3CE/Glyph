@@ -175,3 +175,39 @@ export async function mergePdfs(files: Blob[], pages: MergePage[]): Promise<{ pd
   }
   return { pdf: await res.blob(), pageCount: Number(res.headers.get("X-Page-Count")) || 0 };
 }
+
+export type CompressionLevel = "light" | "recommended" | "strong";
+
+/** Compresses a PDF. `optimized: false` means it couldn't be made smaller
+ * at that level: `pdf` is then the original. Nothing is kept server-side. */
+export async function compressPdf(file: Blob, level: CompressionLevel): Promise<{ pdf: Blob; optimized: boolean }> {
+  const res = await fetch(`${BASE}/compress?level=${level}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/pdf" },
+    body: file,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  return { pdf: await res.blob(), optimized: res.headers.get("X-Optimized") !== "0" };
+}
+
+export type PageSize = "a4" | "letter" | "fit";
+export type Margin = "none" | "small";
+
+/** Images (JPEG or PNG, already normalized by the browser) to a PDF, one per
+ * page, in order; `rotations` are clockwise. Nothing is kept server-side. */
+export async function imagesToPdf(
+  images: Blob[],
+  rotations: number[],
+  page: PageSize,
+  margin: Margin,
+): Promise<{ pdf: Blob; pageCount: number }> {
+  const res = await fetch(`${BASE}/images-to-pdf`, { method: "POST", body: bundle({ rotations, page, margin }, images) });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`${res.status} ${res.statusText}: ${body}`);
+  }
+  return { pdf: await res.blob(), pageCount: Number(res.headers.get("X-Page-Count")) || 0 };
+}

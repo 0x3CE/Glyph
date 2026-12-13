@@ -1,17 +1,17 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import type { DragEvent } from "react";
 import { getDocument } from "pdfjs-dist";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy } from "pdfjs-dist";
 import { SortableGrid } from "@/components/SortableGrid";
+import { ToolResult } from "@/components/ToolResult";
 import { mergePdfs } from "@/lib/api-client";
 import type { MergePage } from "@/lib/api-client";
-import { getDictionary, localePath } from "@/lib/i18n";
+import { formatSize } from "@/lib/format";
+import { getDictionary } from "@/lib/i18n";
 import type { Locale } from "@/lib/i18n";
 import { pdfjsResourceOptions } from "@/lib/pdf-setup";
-import { setPendingUpload } from "@/lib/pending-upload";
 
 // Merging PDFs: drop several files, put their pages in any order (mixing
 // files), rotate or remove some, then merge. Previews are rendered here
@@ -55,18 +55,12 @@ interface MergeResult {
 
 const thumbKey = (p: PageItem) => `${p.fileId}:${p.page}:${p.rotation}`;
 
-function formatSize(bytes: number, locale: Locale): string {
-  const fr = locale === "fr";
-  const [value, unit] = bytes < 1024 * 1024 ? [bytes / 1024, fr ? "Ko" : "KB"] : [bytes / 1024 / 1024, fr ? "Mo" : "MB"];
-  return `${value.toLocaleString(fr ? "fr-FR" : "en-US", { maximumFractionDigits: 1 })} ${unit}`;
-}
 
 const isPdf = (file: File) => file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
 
 export function MergeWorkbench({ locale }: { locale: Locale }) {
   const t = getDictionary(locale);
   const m = t.merge;
-  const router = useRouter();
   const [sources, setSources] = useState<SourceFile[]>([]);
   const [pages, setPages] = useState<PageItem[]>([]);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -257,11 +251,6 @@ export function MergeWorkbench({ locale }: { locale: Locale }) {
     }
   };
 
-  const openInEditor = () => {
-    if (!result) return;
-    setPendingUpload(new File([result.blob], m.fileName, { type: "application/pdf" }), "edit");
-    router.push(localePath(locale, "/editor"));
-  };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
@@ -368,17 +357,9 @@ export function MergeWorkbench({ locale }: { locale: Locale }) {
       ))}
 
       {result && (
-        <div className="merge-result" role="status">
-          <p>{m.result(result.pageCount, formatSize(result.blob.size, locale))}</p>
-          <div className="merge-result-actions">
-            <a className="btn btn-accent" href={result.url} download={m.fileName}>
-              {m.download}
-            </a>
-            <button type="button" className="btn btn-ghost" onClick={openInEditor}>
-              {m.openInEditor}
-            </button>
-          </div>
-        </div>
+        <ToolResult locale={locale} pdf={result.blob} url={result.url} fileName={m.fileName}>
+          {m.result(result.pageCount, formatSize(result.blob.size, locale))}
+        </ToolResult>
       )}
 
       <p className="merge-hint">{m.reorderHint}</p>

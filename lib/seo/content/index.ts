@@ -7,6 +7,8 @@ import { findReplace } from "./findReplace";
 import { guideFixTypo, guideMac, guideWithoutAcrobat } from "./guides";
 import { legalNotice } from "./legalNotice";
 import { merge } from "./merge";
+import { compress } from "./compress";
+import { imagesToPdf } from "./imagesToPdf";
 import { overlayVsReal } from "./overlayVsReal";
 import { privacy } from "./privacy";
 import { redact } from "./redact";
@@ -24,6 +26,8 @@ export const CONTENT: Partial<Record<PageId, LocalizedContent>> = {
   findReplace,
   sign,
   merge,
+  compress,
+  imagesToPdf,
   guideFixTypo,
   guideWithoutAcrobat,
   guideMac,

@@ -218,5 +218,29 @@ reste        les fichiers, bout à bout, dans l'ordre de manifest.files
 
 Réponse `200` : le PDF fusionné (`application/pdf`), avec l'en-tête `X-Page-Count`. Rien n'est conservé sur le serveur. Les liens et annotations sont conservés, pas les signets des fichiers d'origine.
 
-`400` : corps mal formé, page ou fichier inexistant, PDF protégé par mot de passe. `413` : plus de `MAX_MERGE_MB` (50 Mo) au total. `422` : manifeste invalide, ou fichier illisible comme PDF. `503` : serveur occupé (les fusions passent une par une, `MAX_CONCURRENT_MERGES`).
+`400` : corps mal formé, page ou fichier inexistant, PDF protégé par mot de passe. `413` : plus de `MAX_MERGE_MB` (50 Mo) au total. `422` : manifeste invalide, ou fichier illisible comme PDF. `503` : serveur occupé (les opérations lourdes, fusion, compression et images, passent une par une, `MAX_CONCURRENT_HEAVY`).
+
+---
+
+### `POST /api/compress?level=recommended`
+
+Compression. Corps : les octets bruts du PDF (20 Mo au plus). `level` : `light` (sans perte : nettoyage et recompression du fichier), `recommended` (images au-delà de 200 dpi ramenées vers 144 dpi, JPEG qualité 75) ou `strong` (au-delà de 100 dpi, vers 72 dpi, qualité 55). Le texte, les polices, les tracés et les images noir et blanc (1 bit) ne sont jamais touchés.
+
+Réponse `200` : le PDF compressé (`application/pdf`), avec `X-Optimized: 1`, ou l'original inchangé avec `X-Optimized: 0` si ce niveau ne le rend pas plus léger. Rien n'est conservé.
+
+`400` : PDF illisible ou protégé par mot de passe. `413` : plus de `MAX_UPLOAD_MB`. `422` : PDF trop lourd à compresser dans le budget de calcul (`COMPRESS_CPU_SECONDS`, 30 s). `503` : serveur occupé.
+
+---
+
+### `POST /api/images-to-pdf`
+
+Images en PDF, une par page. Corps : un « bundle » comme pour la fusion, avec ce manifeste :
+
+```json
+{ "files": [482113, 39904], "rotations": [0, 90], "page": "a4", "margin": "small" }
+```
+
+`files` : la taille de chaque image (1 à 30), dans l'ordre des pages ; uniquement du JPEG ou du PNG (le navigateur convertit le reste). `rotations` : une par image, dans le sens horaire (0, 90, 180, 270). `page` : `a4`, `letter` ou `fit` (la page prend les proportions de l'image, grand côté d'un A4). En A4 et Lettre, une image en largeur donne une page en largeur. `margin` : `none` ou `small` (1 cm). L'image est centrée, sans déformation.
+
+Réponse `200` : le PDF, avec `X-Page-Count`. Rien n'est conservé. `400` : corps mal formé, ou image qui n'est ni JPEG ni PNG. `413` : plus de `MAX_MERGE_MB` au total. `422` : manifeste invalide. `503` : serveur occupé.
 

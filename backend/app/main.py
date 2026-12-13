@@ -10,6 +10,8 @@ import secrets
 from contextlib import asynccontextmanager
 from typing import TypeVar
 
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
@@ -24,6 +26,8 @@ from .pdf_engine import (
     worker_apply_edit,
     worker_extract_structure,
     worker_find,
+    worker_compress,
+    worker_images_to_pdf,
     worker_inspect,
     worker_merge,
     worker_redact,
@@ -32,10 +36,13 @@ from .pdf_engine import (
     worker_validate_pdf,
 )
 from .schemas import (
+    CompressResult,
     EditRequest,
     EditResponse,
     FindResult,
     HistoryResponse,
+    ImagesManifest,
+    ImagesResult,
     InspectReport,
     MergeManifest,
     MergeResult,
@@ -52,11 +59,17 @@ from .schemas import (
 
 MAX_UPLOAD_BYTES = int(os.environ.get("MAX_UPLOAD_MB", "20")) * 1024 * 1024
 MAX_SIGNATURE_BYTES = int(os.environ.get("MAX_SIGNATURE_MB", "5")) * 1024 * 1024
-# Merging PDFs: all the files of one request together. A merge holds several
-# copies of that in memory at once (body, sandbox input, result), so merges
-# also run one at a time (MAX_CONCURRENT_MERGES), on top of the upload slots.
+# Merging PDFs, images to PDF: all the files of one request together.
 MAX_MERGE_BYTES = int(os.environ.get("MAX_MERGE_MB", "50")) * 1024 * 1024
-MAX_CONCURRENT_MERGES = int(os.environ.get("MAX_CONCURRENT_MERGES", "1"))
+# Heavy operations (merging, compressing, images to PDF) hold several copies
+# of their files in memory at once (body, sandbox input, result), and
+# compressing can take far more CPU than an edit: they run
+# MAX_CONCURRENT_HEAVY at a time, on top of the upload slots.
+MAX_CONCURRENT_HEAVY = int(os.environ.get("MAX_CONCURRENT_HEAVY", "1"))
+# Compressing a PDF full of photos re-encodes every image: its own budget,
+# above the sandbox's default 8 s.
+COMPRESS_CPU_SECONDS = int(os.environ.get("COMPRESS_CPU_SECONDS", "30"))
+COMPRESS_TIMEOUT_SECONDS = COMPRESS_CPU_SECONDS + 15
 # Find & replace: lines edited per sandbox run (one page each) and per
 # request, and pages per request -- each page is one sandbox run (~1 s on a
 # small CPU), so without this one request could hold a sandbox slot for
@@ -132,7 +145,7 @@ def _valid_rect(bbox: tuple[float, float, float, float]) -> bool:
 
 
 _UPLOAD_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_UPLOADS)
-_MERGE_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_MERGES)
+_HEAVY_SLOTS = asyncio.Semaphore(MAX_CONCURRENT_HEAVY)
 
 
 @asynccontextmanager
@@ -400,7 +413,7 @@ def replace(document_id: str, body: ReplaceRequest) -> ReplaceResponse:
 async def merge(request: Request) -> Response:
     """Merging PDFs: the files and the order of their pages come as a bundle
     (app/bundles.py), the merged PDF goes straight back. Nothing is stored."""
-    async with _upload_slot(), _slot(_MERGE_SLOTS):
+    async with _upload_slot(), _slot(_HEAVY_SLOTS):
         raw = await _read_body(request, MAX_MERGE_BYTES, "files")
         try:
             manifest, sources = parse_bundle(raw)
@@ -425,6 +438,68 @@ async def merge(request: Request) -> Response:
     if merged is None:
         raise HTTPException(422, "failed to process PDF")
     return Response(content=merged, media_type="application/pdf", headers={"X-Page-Count": str(result.pages)})
+
+
+@app.post("/api/compress")
+async def compress(request: Request, level: Literal["light", "recommended", "strong"] = "recommended") -> Response:
+    """The PDF in the raw body, compressed at `level` (pdf_engine/compress.py)
+    and sent straight back. `X-Optimized: 0` means it couldn't be made
+    smaller at that level: the original comes back. Nothing is stored."""
+    async with _upload_slot(), _slot(_HEAVY_SLOTS):
+        raw = await _read_body(request, MAX_UPLOAD_BYTES, "file")
+        try:
+            meta, out = await run_in_threadpool(
+                lambda: run_isolated(
+                    worker_compress,
+                    raw,
+                    level,
+                    cpu_seconds=COMPRESS_CPU_SECONDS,
+                    timeout_seconds=COMPRESS_TIMEOUT_SECONDS,
+                )
+            )
+        except SandboxBusyError as e:
+            raise HTTPException(503, str(e)) from e
+        except SandboxError as e:
+            if e.kind == "EncryptedPdfError":
+                raise HTTPException(400, "the file is password-protected") from e
+            if e.kind is None:  # killed: too long or too much memory
+                raise HTTPException(422, "this PDF is too heavy to compress") from e
+            raise HTTPException(400, "the file could not be read as a PDF") from e
+    result = _validated(CompressResult, meta)
+    if out is None:
+        raise HTTPException(422, "failed to process PDF")
+    return Response(content=out, media_type="application/pdf", headers={"X-Optimized": "1" if result.optimized else "0"})
+
+
+@app.post("/api/images-to-pdf")
+async def images_to_pdf(request: Request) -> Response:
+    """Images (JPEG, PNG) to a PDF, one per page: the images, their order,
+    rotations, page size and margins come as a bundle (app/bundles.py)."""
+    async with _upload_slot(), _slot(_HEAVY_SLOTS):
+        raw = await _read_body(request, MAX_MERGE_BYTES, "images")
+        try:
+            manifest, images = parse_bundle(raw)
+        except BundleError as e:
+            raise HTTPException(400, f"invalid request: {e}") from e
+        del raw
+        try:
+            plan = ImagesManifest.model_validate(manifest)
+        except ValidationError as e:
+            raise HTTPException(422, "invalid request") from e
+        try:
+            meta, pdf = await run_in_threadpool(
+                run_isolated, worker_images_to_pdf, images, plan.rotations, plan.page, plan.margin
+            )
+        except SandboxBusyError as e:
+            raise HTTPException(503, str(e)) from e
+        except SandboxError as e:
+            if e.kind == "UnsupportedImageError":
+                raise HTTPException(400, "only JPEG and PNG images are accepted") from e
+            raise HTTPException(422, "the images could not be converted") from e
+    result = _validated(ImagesResult, meta)
+    if pdf is None:
+        raise HTTPException(422, "failed to process images")
+    return Response(content=pdf, media_type="application/pdf", headers={"X-Page-Count": str(result.pages)})
 
 
 @app.post("/api/inspect", response_model=InspectReport)

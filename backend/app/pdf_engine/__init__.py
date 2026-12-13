@@ -26,6 +26,8 @@ pickup/debugging (see docs/DECISIONS.md):
 - `redaction`: real redaction, metadata clean-up, and the hidden-content checker.
 - `replace`: find & replace, as a series of ordinary line edits.
 - `assemble`: new PDFs from pages of others (merge, reorder, rotate).
+- `compress`: making a PDF smaller, in three levels.
+- `images`: images to PDF, one per page.
 - `workers`: the isolated-subprocess entry points `main.py` calls.
 
 Everything below is re-exported here, including private names, so existing
@@ -88,12 +90,16 @@ from .types import (
 from .editor import apply_block_edit
 from .redaction import inspect_document, redact_areas, sanitize_document
 from .assemble import assemble_pages
+from .compress import LEVELS as COMPRESSION_LEVELS, compress_pdf
+from .images import UnsupportedImageError, images_to_pdf
 from .replace import compile_search, replace_in_text, replace_on_page
 from .workers import (
     worker_add_signature,
     worker_apply_edit,
     worker_extract_structure,
     worker_find,
+    worker_compress,
+    worker_images_to_pdf,
     worker_inspect,
     worker_merge,
     worker_redact,
@@ -118,7 +124,11 @@ __all__ = [
     "extract_structure",
     "pick_font",
     "rgb_int_to_tuple",
+    "COMPRESSION_LEVELS",
+    "UnsupportedImageError",
     "assemble_pages",
+    "compress_pdf",
+    "images_to_pdf",
     "compile_search",
     "inspect_document",
     "redact_areas",
@@ -129,6 +139,8 @@ __all__ = [
     "worker_apply_edit",
     "worker_extract_structure",
     "worker_find",
+    "worker_compress",
+    "worker_images_to_pdf",
     "worker_inspect",
     "worker_merge",
     "worker_redact",
